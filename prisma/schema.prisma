@@ -1,0 +1,576 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  ADMIN
+  ORGANIZER
+  CUSTOMER
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+}
+
+enum OrderStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  BANK_TRANSFER
+  PAYSTACK
+  STRIPE
+  PAYPAL
+}
+
+enum TicketStatus {
+  VALID
+  USED
+  CANCELLED
+  REFUNDED
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+// ============================================
+// MODELS
+// ============================================
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String?    @map("password_hash")
+  firstName    String     @map("first_name")
+  lastName     String     @map("last_name")
+  phoneNumber  String?    @map("phone_number")
+  role         UserRole   @default(CUSTOMER)
+  status       UserStatus @default(PENDING_VERIFICATION)
+
+  // Email verification
+  emailVerified              Boolean   @default(false) @map("email_verified")
+  emailVerificationToken     String?   @map("email_verification_token")
+  emailVerificationExpiresAt DateTime? @map("email_verification_expires_at")
+
+  // Password reset
+  passwordResetToken     String?   @map("password_reset_token")
+  passwordResetExpiresAt DateTime? @map("password_reset_expires_at")
+
+  // Social login
+  googleId   String? @unique @map("google_id")
+  facebookId String? @unique @map("facebook_id")
+
+  // Profile
+  profileImageUrl String? @map("profile_image_url")
+
+  // Timestamps
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  lastLoginAt DateTime? @map("last_login_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  // Relations
+  organizerProfile OrganizerProfile?
+  events           Event[]
+  orders           Order[]
+  tickets          Ticket[]          @relation("CheckedInBy")
+  supportTickets   SupportTicket[]
+  assignedTickets  SupportTicket[]   @relation("AssignedTo")
+  auditLogs        AuditLog[]
+  approvedEvents   Event[]           @relation("ApprovedBy")
+  payouts          Payout[]
+
+  @@map("users")
+}
+
+model OrganizerProfile {
+  id     String @id @default(uuid())
+  userId String @unique @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Business information
+  businessName        String? @map("business_name")
+  businessDescription String? @map("business_description")
+  businessEmail       String? @map("business_email")
+  businessPhone       String? @map("business_phone")
+  businessWebsite     String? @map("business_website")
+
+  // Address
+  addressLine1 String? @map("address_line1")
+  addressLine2 String? @map("address_line2")
+  city         String?
+  state        String?
+  country      String?
+  postalCode   String? @map("postal_code")
+
+  // Bank details
+  bankName      String? @map("bank_name")
+  accountNumber String? @map("account_number")
+  accountName   String? @map("account_name")
+  bankCode      String? @map("bank_code")
+
+  // Verification
+  isVerified            Boolean @default(false) @map("is_verified")
+  verificationDocuments Json?   @map("verification_documents")
+
+  // Timestamps
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("organizer_profiles")
+}
+
+model Category {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  iconUrl     String? @map("icon_url")
+  isActive    Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  events Event[]
+
+  @@map("categories")
+}
+
+model Event {
+  id          String @id @default(uuid())
+  organizerId String @map("organizer_id")
+  organizer   User   @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+
+  categoryId String?   @map("category_id")
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  // Basic information
+  title       String
+  slug        String @unique
+  description String
+
+  // Event timing
+  startDate DateTime @map("start_date")
+  endDate   DateTime @map("end_date")
+  timezone  String   @default("UTC")
+
+  // Location
+  isOnline     Boolean @default(false) @map("is_online")
+  venueName    String? @map("venue_name")
+  venueAddress String? @map("venue_address")
+  city         String?
+  state        String?
+  country      String?
+  virtualLink  String? @map("virtual_link")
+
+  // Media
+  bannerImageUrl String? @map("banner_image_url")
+  galleryImages  Json?   @map("gallery_images")
+
+  // Status and visibility
+  status     EventStatus @default(DRAFT)
+  isFeatured Boolean     @default(false) @map("is_featured")
+
+  // Settings
+  allowGuestCheckout Boolean @default(true) @map("allow_guest_checkout")
+  maxTicketsPerOrder Int     @default(10) @map("max_tickets_per_order")
+
+  // SEO
+  metaTitle       String? @map("meta_title")
+  metaDescription String? @map("meta_description")
+
+  // Admin approval
+  requiresApproval Boolean   @default(false) @map("requires_approval")
+  approvedById     String?   @map("approved_by")
+  approvedBy       User?     @relation("ApprovedBy", fields: [approvedById], references: [id])
+  approvedAt       DateTime? @map("approved_at")
+
+  // Timestamps
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  publishedAt DateTime? @map("published_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  // Relations
+  ticketTypes    TicketType[]
+  orders         Order[]
+  tickets        Ticket[]
+  supportTickets SupportTicket[]
+
+  @@index([organizerId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([startDate])
+  @@index([slug])
+  @@index([city])
+  @@map("events")
+}
+
+model TicketType {
+  id      String @id @default(uuid())
+  eventId String @map("event_id")
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  // Ticket information
+  name        String
+  description String?
+
+  // Pricing
+  price    Decimal @db.Decimal(10, 2)
+  currency String  @default("NGN")
+
+  // Availability
+  quantityTotal Int @map("quantity_total")
+  quantitySold  Int @default(0) @map("quantity_sold")
+
+  // Sale period
+  saleStartDate DateTime? @map("sale_start_date")
+  saleEndDate   DateTime? @map("sale_end_date")
+
+  // Limits
+  minPerOrder Int @default(1) @map("min_per_order")
+  maxPerOrder Int @default(10) @map("max_per_order")
+
+  // Settings
+  isActive  Boolean @default(true) @map("is_active")
+  sortOrder Int     @default(0) @map("sort_order")
+
+  // Timestamps
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  orderItems OrderItem[]
+  tickets    Ticket[]
+
+  @@index([eventId])
+  @@index([isActive])
+  @@map("ticket_types")
+}
+
+model Order {
+  id          String @id @default(uuid())
+  orderNumber String @unique @map("order_number")
+
+  // Customer information
+  userId String? @map("user_id")
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  customerEmail     String  @map("customer_email")
+  customerFirstName String  @map("customer_first_name")
+  customerLastName  String  @map("customer_last_name")
+  customerPhone     String? @map("customer_phone")
+
+  // Order details
+  eventId String @map("event_id")
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  status OrderStatus @default(PENDING)
+
+  // Financial
+  subtotal             Decimal @db.Decimal(10, 2)
+  platformFee          Decimal @default(0) @map("platform_fee") @db.Decimal(10, 2)
+  paymentProcessingFee Decimal @default(0) @map("payment_processing_fee") @db.Decimal(10, 2)
+  totalAmount          Decimal @map("total_amount") @db.Decimal(10, 2)
+  currency             String  @default("NGN")
+
+  // Guest checkout
+  isGuestOrder Boolean @default(false) @map("is_guest_order")
+
+  // Timestamps
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  completedAt DateTime? @map("completed_at")
+  cancelledAt DateTime? @map("cancelled_at")
+
+  // Relations
+  orderItems     OrderItem[]
+  payments       Payment[]
+  tickets        Ticket[]
+  supportTickets SupportTicket[]
+
+  @@index([userId])
+  @@index([eventId])
+  @@index([status])
+  @@index([orderNumber])
+  @@index([createdAt])
+  @@index([customerEmail])
+  @@map("orders")
+}
+
+model OrderItem {
+  id      String @id @default(uuid())
+  orderId String @map("order_id")
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  ticketTypeId String     @map("ticket_type_id")
+  ticketType   TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Restrict)
+
+  // Item details
+  quantity  Int
+  unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
+  subtotal  Decimal @db.Decimal(10, 2)
+
+  // Snapshot
+  ticketTypeName String @map("ticket_type_name")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  tickets Ticket[]
+
+  @@index([orderId])
+  @@index([ticketTypeId])
+  @@map("order_items")
+}
+
+model Payment {
+  id      String @id @default(uuid())
+  orderId String @map("order_id")
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  // Payment details
+  paymentMethod PaymentMethod @map("payment_method")
+  status        PaymentStatus @default(PENDING)
+  amount        Decimal       @db.Decimal(10, 2)
+  currency      String        @default("NGN")
+
+  // Payment gateway details
+  gatewayReference String? @map("gateway_reference")
+  gatewayResponse  Json?   @map("gateway_response")
+
+  // Customer details
+  payerEmail String? @map("payer_email")
+  payerName  String? @map("payer_name")
+
+  // Refund information
+  refundedAmount Decimal   @default(0) @map("refunded_amount") @db.Decimal(10, 2)
+  refundReason   String?   @map("refund_reason")
+  refundedAt     DateTime? @map("refunded_at")
+
+  // Timestamps
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  completedAt DateTime? @map("completed_at")
+
+  @@index([orderId])
+  @@index([status])
+  @@index([gatewayReference])
+  @@map("payments")
+}
+
+model Ticket {
+  id           String @id @default(uuid())
+  ticketNumber String @unique @map("ticket_number")
+  qrCode       String @unique @map("qr_code")
+
+  // Relationships
+  orderId String @map("order_id")
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  orderItemId String    @map("order_item_id")
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  eventId String @map("event_id")
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  ticketTypeId String     @map("ticket_type_id")
+  ticketType   TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Restrict)
+
+  // Owner information
+  attendeeFirstName String  @map("attendee_first_name")
+  attendeeLastName  String  @map("attendee_last_name")
+  attendeeEmail     String  @map("attendee_email")
+  attendeePhone     String? @map("attendee_phone")
+
+  // Status
+  status TicketStatus @default(VALID)
+
+  // Check-in information
+  checkedInAt   DateTime? @map("checked_in_at")
+  checkedInById String?   @map("checked_in_by")
+  checkedInBy   User?     @relation("CheckedInBy", fields: [checkedInById], references: [id])
+
+  // PDF generation
+  pdfUrl String? @map("pdf_url")
+
+  // Timestamps
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  cancelledAt DateTime? @map("cancelled_at")
+
+  @@index([orderId])
+  @@index([eventId])
+  @@index([status])
+  @@index([qrCode])
+  @@index([ticketNumber])
+  @@index([attendeeEmail])
+  @@map("tickets")
+}
+
+model Payout {
+  id          String @id @default(uuid())
+  organizerId String @map("organizer_id")
+  organizer   User   @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+
+  // Payout details
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("NGN")
+  status   String  @default("pending")
+
+  // Bank details snapshot
+  bankName      String? @map("bank_name")
+  accountNumber String? @map("account_number")
+  accountName   String? @map("account_name")
+
+  // Period covered
+  periodStart DateTime @map("period_start")
+  periodEnd   DateTime @map("period_end")
+
+  // Gateway details
+  gatewayReference String? @map("gateway_reference")
+  gatewayResponse  Json?   @map("gateway_response")
+
+  // Timestamps
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  processedAt DateTime? @map("processed_at")
+
+  @@map("payouts")
+}
+
+model SupportTicket {
+  id           String @id @default(uuid())
+  ticketNumber String @unique @map("ticket_number")
+
+  // User information
+  userId String? @map("user_id")
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  email String
+  name  String
+
+  // Ticket details
+  subject  String
+  message  String
+  category String?
+  priority String              @default("medium")
+  status   SupportTicketStatus @default(OPEN)
+
+  // Assignment
+  assignedToId String? @map("assigned_to")
+  assignedTo   User?   @relation("AssignedTo", fields: [assignedToId], references: [id])
+
+  // Related entities
+  orderId String? @map("order_id")
+  order   Order?  @relation(fields: [orderId], references: [id])
+
+  eventId String? @map("event_id")
+  event   Event?  @relation(fields: [eventId], references: [id])
+
+  // Resolution
+  resolutionNotes String?   @map("resolution_notes")
+  resolvedAt      DateTime? @map("resolved_at")
+
+  // Timestamps
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  closedAt  DateTime? @map("closed_at")
+
+  // Relations
+  messages SupportTicketMessage[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("support_tickets")
+}
+
+model SupportTicketMessage {
+  id       String        @id @default(uuid())
+  ticketId String        @map("ticket_id")
+  ticket   SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  userId String? @map("user_id")
+
+  message      String
+  isStaffReply Boolean @default(false) @map("is_staff_reply")
+  attachments  Json?
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("support_ticket_messages")
+}
+
+model PlatformSetting {
+  id           String  @id @default(uuid())
+  settingKey   String  @unique @map("setting_key")
+  settingValue Json    @map("setting_value")
+  description  String?
+  updatedBy    String? @map("updated_by")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
+model AuditLog {
+  id     String  @id @default(uuid())
+  userId String? @map("user_id")
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  // Action details
+  action     String
+  entityType String @map("entity_type")
+  entityId   String @map("entity_id")
+
+  // Details
+  description String?
+  metadata    Json?
+  ipAddress   String? @map("ip_address")
+  userAgent   String? @map("user_agent")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
